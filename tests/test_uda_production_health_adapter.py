@@ -77,3 +77,25 @@ def test_dashboard_requires_authentication(lab):
     probe, _, _ = lab
     probe.transport = lambda *a, **k: (200, b'{"ok":true,"version":"fixture"}')
     assert not probe("dashboard")
+
+
+def test_endpoint_timeouts(lab):
+    probe, _, _ = lab
+    calls = []
+    original = probe.transport
+    def transport(*args, **kwargs):
+        calls.append(kwargs["timeout"])
+        return original(*args, **kwargs)
+    probe.transport = transport
+    assert probe("dashboard")
+    assert calls == [3, 3, 120]
+    calls.clear()
+    assert probe("home")
+    assert calls == [3, 10]
+
+
+@pytest.mark.parametrize("kwargs", [{"dashboard_timeout": 121}, {"proxy_timeout": 11}, {"dashboard_timeout": 0}])
+def test_endpoint_timeout_limits(lab, kwargs):
+    probe, _, _ = lab
+    with pytest.raises(ValueError, match="Invalid endpoint timeout"):
+        h.Health(probe.config_path, **kwargs)
