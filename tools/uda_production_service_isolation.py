@@ -82,6 +82,21 @@ def isolate(adapter, journal, *, timeout=300, interval=2):
     return final
 
 
+def review_restored(states, original):
+    """Accept healthy scheduled activity, not failed or disabled units."""
+    review(states, original)
+    for u in WEB:
+        if states[u] != original[u]:
+            raise ValueError("Restored web state differs from baseline: " + u)
+    for u in TIMERS:
+        if states[u].active != "active" or states[u].sub not in {"waiting", "running", "elapsed"}:
+            raise ValueError("Restored timer state invalid: " + u)
+    for u in WORKERS:
+        pair = (states[u].active, states[u].sub)
+        if pair != ("inactive", "dead") and pair not in BUSY:
+            raise ValueError("Restored worker state invalid: " + u)
+
+
 def restore(adapter, original, probe, *, timeout=300, interval=2):
     """Restore service availability only after payload recovery is verified by caller.
 
@@ -111,10 +126,7 @@ def restore(adapter, original, probe, *, timeout=300, interval=2):
             started.append(unit)
             adapter.change("start", unit)
         states = adapter.snapshot()
-        review(states, original)
-        if states != original:
-            # A normal timer may already have fired; do not claim acceptance.
-            raise ValueError("Restored state differs from baseline")
+        review_restored(states, original)
     except Exception:
         for unit in reversed(started):
             adapter.change("stop", unit)
