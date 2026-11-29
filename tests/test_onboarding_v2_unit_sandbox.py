@@ -139,6 +139,7 @@ def test_rejects_unsafe_or_duplicate_unit_file_mapping(tmp_path):
 def test_disallows_nonprivate_sandbox_and_symlink(tmp_path):
     root = tmp_path / "public"
     root.mkdir(mode=0o755)
+    root.chmod(0o755)  # Ensure the negative fixture is independent of umask.
     with pytest.raises(OnboardingError, match="private"):
         UnitSandboxAdapter(sandbox=root, unit_names=UNITS, rendered_units=TEMPLATES,
                            is_running=lambda _: False, start_unit=lambda _: None,

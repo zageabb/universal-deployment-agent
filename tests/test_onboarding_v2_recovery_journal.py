@@ -107,6 +107,7 @@ def test_recovery_is_review_only_for_unfinished_work(tmp_path):
 def test_private_root_required(tmp_path):
     path = tmp_path / "public"
     path.mkdir(mode=0o755)
+    path.chmod(0o755)  # Ensure the negative fixture is independent of umask.
     with pytest.raises(OnboardingError, match="unsafe permissions"):
         DurableServiceJournal(path, str(uuid.uuid4()))
 
