@@ -4,6 +4,7 @@ No executable CLI. Caller supplies trusted independent writer and external
 application data guards, actual probes and a locked persistent journal.
 """
 from pathlib import Path
+import sys
 from contextlib import contextmanager
 from tools.uda_v1_writer_protection import hold
 from deploy_agent import load_config, maintenance_lock
@@ -89,9 +90,11 @@ class Controller:
                 record = s.load()
                 record["original_environment"] = integrity.environment(self.runtime / "venv")
                 s.save(record)
-                def boundary(_):
+                def boundary(event):
                     permission.authorize(s)
                     self.guard()
+                    if event:
+                        print("UDA transaction: " + event, file=sys.stderr, flush=True)
                 boundary(None)
                 payload.apply(s, self.stage, self.runtime, interrupt=boundary)
                 payload.switch(s, self.runtime, interrupt=boundary)
@@ -103,7 +106,8 @@ class Controller:
             permission.authorize(s)
             s.advance("accepted")
             return "accepted"
-        except Exception:
+        except (Exception, KeyboardInterrupt) as exc:
+            print(f"Installation interrupted: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
             if s.load()["phase"] == "prepared":
                 s.advance("aborted")
                 raise
