@@ -45,3 +45,20 @@ def test_unresolved_findings_refused(monkeypatch):
     operator = cli.Operator()
     assert not operator.review({"findings": [{"pid": 42, "indicator": "uninspectable"}]})
     assert operator.reviewed is None
+
+
+def test_opaque_churn_does_not_repeat_prompt(monkeypatch):
+    calls = []
+    monkeypatch.setattr("builtins.input", lambda prompt: calls.append(prompt) or "ACCEPT-OPAQUE")
+    operator = cli.Operator()
+    for pid in range(100, 110):
+        assert operator.review({"findings": [{"pid": pid, "indicator": "uninspectable"}]})
+    assert len(calls) == 1
+
+
+def test_new_concrete_access_still_requires_review(monkeypatch):
+    answers = iter(["ACCEPT-OPAQUE", "REVIEWED", "no"])
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    operator = cli.Operator()
+    assert operator.review({"findings": [{"pid": 1, "indicator": "uninspectable"}, {"pid": 2, "indicator": "cwd"}]})
+    assert not operator.review({"findings": [{"pid": 3, "indicator": "cwd"}]})

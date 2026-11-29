@@ -131,3 +131,31 @@ def test_enablement_drift_refused():
     with pytest.raises(ValueError, match="Unexpected unit state"):
         s.restore(adapter, baseline(), lambda _: True)
     assert not adapter.events
+
+
+def test_restore_accepts_immediate_timer_activity():
+    class Immediate(Adapter):
+        def change(self, action, unit):
+            super().change(action, unit)
+            if action == "start" and unit == TIMERS[0]:
+                self.states[unit] = replace(self.states[unit], sub="running")
+                worker = WORKERS[0]
+                self.states[worker] = replace(self.states[worker], active="activating", sub="start")
+    adapter = Immediate()
+    states = s.restore(adapter, baseline(), lambda _: True)
+    assert states[TIMERS[0]].sub == "running"
+    assert states[WORKERS[0]].active == "activating"
+    assert all(states[u].active == "active" for u in TIMERS)
+
+
+@pytest.mark.parametrize("unit, changes", [
+    (TIMERS[0], {"active": "inactive", "sub": "dead"}),
+    (WORKERS[0], {"result": "exit-code"}),
+    (WEB[0], {"active": "inactive", "sub": "dead"}),
+    (TIMERS[1], {"enabled": "disabled"}),
+])
+def test_restored_review_refuses_unhealthy_state(unit, changes):
+    states = baseline()
+    states[unit] = replace(states[unit], **changes)
+    with pytest.raises(ValueError):
+        s.review_restored(states, baseline())

@@ -28,6 +28,7 @@ class Operator:
     def __init__(self):
         self.confirmed = False
         self.reviewed = None
+        self.accept_uninspectable = False
 
     def confirm(self):
         if not sys.stdin.isatty():
@@ -42,9 +43,16 @@ class Operator:
         return self.confirmed
 
     def review(self, report):
-        findings = sorted((x["pid"], x["indicator"]) for x in report["findings"])
+        opaque = [x for x in report["findings"] if x["indicator"] == "uninspectable"]
+        if opaque and not self.accept_uninspectable:
+            print(json.dumps(opaque, indent=2), file=sys.stderr)
+            if input("Uninspectable same-UID processes may change during this operation. Independently verify writer freeze; accept this residual risk for this transaction only? Type ACCEPT-OPAQUE: ") != "ACCEPT-OPAQUE":
+                return False
+            self.accept_uninspectable = True
+        concrete = [x for x in report["findings"] if x["indicator"] != "uninspectable"]
+        findings = sorted((x["pid"], x["indicator"]) for x in concrete)
         if findings != self.reviewed:
-            if not review_processes(report):
+            if not review_processes({"findings": concrete}):
                 return False
             self.reviewed = findings
         return True
