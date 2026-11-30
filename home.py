@@ -70,6 +70,8 @@ def application_cards(config: dict, public_host: str, user_groups: set[str] | No
     for entry in config['applications']:
         if not entry.get('enabled') or entry.get('kind') == 'library' or entry.get('show_on_home') is False:
             continue
+        if 'proxy_dedicated_host' in entry and not entry.get('proxy_enabled'):
+            continue
         allowed = application_proxy_groups(entry)
         if user_groups is not None and '*' not in user_groups:
             directly_allowed = entry['name'] in (user_applications or set())
