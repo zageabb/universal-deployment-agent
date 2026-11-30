@@ -70,7 +70,7 @@ def application_cards(config: dict, public_host: str, user_groups: set[str] | No
     for entry in config['applications']:
         if not entry.get('enabled') or entry.get('kind') == 'library' or entry.get('show_on_home') is False:
             continue
-        if 'proxy_dedicated_host' in entry and not entry.get('proxy_enabled'):
+        if ('proxy_dedicated_host' in entry or entry.get('name') == 'terminalbridge') and not entry.get('proxy_enabled'):
             continue
         allowed = application_proxy_groups(entry)
         if user_groups is not None and '*' not in user_groups:
@@ -254,7 +254,8 @@ def create_app(config_path: Path, public_host: str | None = None) -> Flask:
             destination=safe_return_path(request.headers.get('X-Forwarded-Uri'))
             return redirect(url_for('login',next=destination) if destination else url_for('login'))
         name=request.headers.get('X-UDA-App',''); cfg=identity_config(); entry=next((x for x in cfg['applications'] if x['name']==name),None)
-        if entry and 'proxy_dedicated_host' in entry and (not entry.get('enabled') or not entry.get('proxy_enabled') or not cfg.get('portal_auth_enabled')): return '',403
+        if entry and ('proxy_dedicated_host' in entry or entry.get('name') == 'terminalbridge') and (not entry.get('enabled') or not entry.get('proxy_enabled') or not cfg.get('portal_auth_enabled')): return '',403
+        if entry and name == 'terminalbridge' and 'proxy_dedicated_host' not in entry and (entry.get('proxy_terminal_shared_origin') is not True or entry.get('proxy_shared_origin_risk_accepted') is not True): return '',403
         allowed=application_proxy_groups(entry) if entry else set(); user_groups={'*'} if user['is_admin'] else memberships(user)
         direct=set() if user['is_admin'] else application_memberships(user)
         if not entry or (name not in direct and allowed and '*' not in user_groups and user_groups.isdisjoint(allowed)): return '',403
