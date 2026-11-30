@@ -1306,3 +1306,6 @@ Update this file during the same development pass that changes implementation. R
 - Test evidence: UDA [V2-002 CI run 44187103836](https://github.com/zageabb/universal-deployment-agent/actions/runs/44187103836) passed Python 3.12 and 3.13, **80 passed each** (`tests/test_onboarding.py`, `tests/test_onboarding_v2.py`, `tests/test_dashboard.py`). Compilation checks also passed.
 - Risk/next gate: read-only unit/Caddy/Compose/volume reconciliation and actual disposable Ubuntu V2-003 multi-service deployment acceptance remain pending. No production changes. V2 never authorises migration or UDA bootstrap.
 
+
+### Dedicated TerminalBridge ingress — PR #74
+Operator reported passing targeted and full regression tests requested at d78ac518e78da93eb5daa79bbba952694b8cb321 (counts and executed SHA not independently supplied). Added explicit refusal in automatic migration candidate selection and direct publication, plus five tests covering refusal and repeatable registry rendering. No installed refresh unit inspected yet; runtime refresh/reload, protected Caddy environment and rollback acceptance remain pending. No production changes or merge authorized.
