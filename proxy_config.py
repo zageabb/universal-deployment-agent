@@ -55,10 +55,48 @@ def dedicated_site(app: dict, host: str) -> list[str]:
         '    respond 404', '  }', '}',
     ]
 
+def shared_terminal_route(app: dict, origin: str) -> list[str]:
+    # Explicit opt-in acknowledges that sibling applications share browser authority.
+    if app.get("proxy_terminal_shared_origin") is not True:
+        raise ValueError("TerminalBridge requires an explicit restricted proxy profile")
+    if app.get("proxy_shared_origin_risk_accepted") is not True:
+        raise ValueError("Shared-origin risk acceptance required")
+    if not re.fullmatch(r"https://[a-z0-9.-]+", origin):
+        raise ValueError("TerminalBridge requires canonical HTTPS origin")
+    # Reuse the reviewed dedicated profile's target and assertion validation.
+    dedicated_site(app, urlsplit(origin).hostname)
+    if app.get("proxy_preserve_prefix") is not True:
+        raise ValueError("TerminalBridge requires preserved prefix")
+    if app.get("deployment_enabled") is not False or app.get("auto_deploy") is not False:
+        raise ValueError("TerminalBridge must be externally managed")
+    if app.get("service_unit") or app.get("scheduled_jobs") or app.get("update_commands"):
+        raise ValueError("TerminalBridge must not have lifecycle commands")
+    if app.get("restart_command") != ["/usr/bin/false"] or app.get("health_url") != "http://127.0.0.1:17862/health":
+        raise ValueError("Invalid TerminalBridge lifecycle or health configuration")
+    return [
+        "  redir /apps/terminalbridge /apps/terminalbridge/ 308",
+        "  handle /apps/terminalbridge/* {", "    route {",
+        *[f"      request_header -{h}" for h in ("X-UDA-User","X-UDA-Groups","X-UDA-App","X-TerminalBridge-Assertion","X-Forwarded-Uri")],
+        "      @tbBadOrigin {", "        path /apps/terminalbridge/ws /apps/terminalbridge/session-switch /apps/terminalbridge/session-create /apps/terminalbridge/session-rename /apps/terminalbridge/session-close",
+        f"        not header Origin {origin}", "      }", "      respond @tbBadOrigin 403",
+        "      @tbAllowed path /apps/terminalbridge/ /apps/terminalbridge/token /apps/terminalbridge/ws /apps/terminalbridge/inventory /apps/terminalbridge/session-switch /apps/terminalbridge/session-create /apps/terminalbridge/session-rename /apps/terminalbridge/session-close",
+        "      handle @tbAllowed {", "        route {",
+        "          forward_auth 127.0.0.1:5048 {", "            uri /auth/check",
+        "            header_up X-UDA-App terminalbridge", "            header_up X-Forwarded-Uri /apps/terminalbridge/",
+        "            copy_headers X-UDA-User X-UDA-Groups", "          }",
+        "          reverse_proxy 127.0.0.1:17862 {",
+        "            header_up X-TerminalBridge-Assertion {$TERMINALBRIDGE_PROXY_ASSERTION}",
+        "            header_up -Cookie", "            header_up -Authorization", "          }", "        }", "      }",
+        "      respond 404", "    }", "  }",
+    ]
+
 def render(config: dict) -> str:
     host=urlsplit(config['public_base_url']).hostname
     if not host: raise ValueError('public_base_url must contain a hostname')
     lines=[f'{host} {{','  encode zstd gzip']
+    terminal_entries = [a for a in config['applications'] if a.get('name') == 'terminalbridge']
+    if terminal_entries and any(a.get('name') != 'terminalbridge' and (a.get('proxy_slug') or a.get('name')) == 'terminalbridge' for a in config['applications']):
+        raise ValueError('TerminalBridge proxy slug is reserved')
     dedicated = []
     hosts = {host}
     for app in config['applications']:
@@ -71,6 +109,11 @@ def render(config: dict) -> str:
                 raise ValueError('Duplicate dedicated proxy hostname')
             hosts.add(separate)
             dedicated.extend(dedicated_site(app, separate))
+            continue
+        if app.get('name') == 'terminalbridge' or 'proxy_terminal_shared_origin' in app:
+            if app.get('name') != 'terminalbridge' or config.get('portal_auth_enabled') is not True:
+                raise ValueError('Restricted TerminalBridge profile requires UDA authentication')
+            lines.extend(shared_terminal_route(app, config['public_base_url'].rstrip('/')))
             continue
         slug=app.get('proxy_slug') or app['name']; target=app.get('app_url') or app.get('health_url')
         parts=urlsplit(target or '')
