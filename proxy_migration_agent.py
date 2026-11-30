@@ -59,6 +59,8 @@ def origin_for(app: dict) -> str:
 
 
 def candidate_reason(app: dict) -> tuple[bool, str]:
+    if "proxy_dedicated_host" in app or app.get("name") == "terminalbridge":
+        return False, "dedicated ingress requires explicit approval"
     if not app.get("enabled") or app.get("kind", "service") != "service":
         return False, "not an enabled service"
     if app.get("proxy_enabled"):
@@ -169,6 +171,8 @@ def verify_ingress(config: dict, app: dict) -> None:
 
 def publish(config_path: Path, config: dict, app_name: str, dry_run: bool) -> dict:
     app = next(item for item in config["applications"] if item["name"] == app_name)
+    if "proxy_dedicated_host" in app or app.get("name") == "terminalbridge":
+        raise RuntimeError("Dedicated ingress requires explicit approval")
     evidence = validate_candidate(app)
     if dry_run:
         return {"name": app_name, "status": "validated", **evidence}
