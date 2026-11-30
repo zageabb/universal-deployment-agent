@@ -55,3 +55,20 @@ class DedicatedOriginTests(unittest.TestCase):
         self.app["app_url"]="http://127.0.0.1:22/"
         with self.assertRaises(ValueError):
             render(self.config)
+
+    def test_terminal_control_routes_are_explicit(self):
+        result = render(self.config)
+        matcher = next(line for line in result.splitlines() if "@terminal path " in line)
+        self.assertEqual(set(matcher.split()[2:]), {
+            "/apps/terminalbridge/", "/apps/terminalbridge/token", "/apps/terminalbridge/ws",
+            "/apps/terminalbridge/inventory", "/apps/terminalbridge/session-switch",
+            "/apps/terminalbridge/session-create", "/apps/terminalbridge/session-rename",
+            "/apps/terminalbridge/session-close"})
+        self.assertLess(result.index("respond @controlBadOrigin 403"), result.index("handle @terminal"))
+        self.assertIn("not header Origin https://terminal.example.test",result)
+
+    def test_terminal_credentials_not_forwarded(self):
+        result = render(self.config)
+        upstream = result.split("reverse_proxy 127.0.0.1:17862 {",1)[1]
+        self.assertIn("header_up -Cookie",upstream)
+        self.assertIn("header_up -Authorization",upstream)
