@@ -80,7 +80,12 @@ def application_cards(config: dict, public_host: str, user_groups: set[str] | No
                 continue
         if entry.get('proxy_enabled') and config.get('public_base_url'):
             slug = entry.get('proxy_slug') or entry['name']
-            url = config['public_base_url'].rstrip('/') + f'/apps/{slug}/'
+            if entry.get('proxy_dedicated_host'):
+                from proxy_config import dedicated_host
+                host = dedicated_host(entry, urlsplit(config['public_base_url']).hostname)
+                url = f'https://{host}/apps/{slug}/'
+            else:
+                url = config['public_base_url'].rstrip('/') + f'/apps/{slug}/'
         else:
             url = application_url(entry, public_host)
         if not url:
@@ -247,6 +252,7 @@ def create_app(config_path: Path, public_host: str | None = None) -> Flask:
             destination=safe_return_path(request.headers.get('X-Forwarded-Uri'))
             return redirect(url_for('login',next=destination) if destination else url_for('login'))
         name=request.headers.get('X-UDA-App',''); cfg=identity_config(); entry=next((x for x in cfg['applications'] if x['name']==name),None)
+        if entry and 'proxy_dedicated_host' in entry and (not entry.get('enabled') or not entry.get('proxy_enabled') or not cfg.get('portal_auth_enabled')): return '',403
         allowed=application_proxy_groups(entry) if entry else set(); user_groups={'*'} if user['is_admin'] else memberships(user)
         direct=set() if user['is_admin'] else application_memberships(user)
         if not entry or (name not in direct and allowed and '*' not in user_groups and user_groups.isdisjoint(allowed)): return '',403
