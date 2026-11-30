@@ -39,7 +39,11 @@ def dedicated_site(app: dict, host: str) -> list[str]:
         '    @root path /', '    redir @root /apps/terminalbridge/ 302',
         '    @login path /login /logout /static/*',
         '    reverse_proxy @login 127.0.0.1:5048',
-        '    @terminal path /apps/terminalbridge/ /apps/terminalbridge/token /apps/terminalbridge/ws',
+        '    @terminal path /apps/terminalbridge/ /apps/terminalbridge/token /apps/terminalbridge/ws /apps/terminalbridge/inventory /apps/terminalbridge/session-switch /apps/terminalbridge/session-create /apps/terminalbridge/session-rename /apps/terminalbridge/session-close',
+        '    @controlBadOrigin {',
+        '      path /apps/terminalbridge/ws /apps/terminalbridge/session-switch /apps/terminalbridge/session-create /apps/terminalbridge/session-rename /apps/terminalbridge/session-close',
+        f'      not header Origin https://{host}', '    }',
+        '    respond @controlBadOrigin 403',
         '    handle @terminal {', '      route {',
         '        forward_auth 127.0.0.1:5048 {', '          uri /auth/check',
         '          header_up X-UDA-App terminalbridge',
@@ -47,7 +51,7 @@ def dedicated_site(app: dict, host: str) -> list[str]:
         '          copy_headers X-UDA-User X-UDA-Groups', '        }',
         '        reverse_proxy 127.0.0.1:17862 {',
         '          header_up X-TerminalBridge-Assertion {$TERMINALBRIDGE_PROXY_ASSERTION}',
-        '          header_up -Cookie', '        }', '      }', '    }',
+        '          header_up -Cookie', '          header_up -Authorization', '        }', '      }', '    }',
         '    respond 404', '  }', '}',
     ]
 
