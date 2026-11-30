@@ -122,6 +122,36 @@ def validate_scheduled_jobs(app: dict[str, Any]) -> None:
                 raise DeployError(f"{app['name']}/{name} {field} must be true or false")
 
 
+def validate_dedicated_proxies(config: dict) -> None:
+    entries = [app for app in config["applications"] if "proxy_dedicated_host" in app]
+    if not entries:
+        return
+    from proxy_config import dedicated_host, dedicated_site
+    try:
+        base = urlsplit(config.get("public_base_url", ""))
+        if base.scheme != "https" or not base.hostname:
+            raise ValueError("Dedicated proxy requires HTTPS public_base_url")
+        hosts = {base.hostname}
+        for app in entries:
+            host = dedicated_host(app, base.hostname)
+            if host in hosts:
+                raise ValueError("Duplicate dedicated proxy hostname")
+            hosts.add(host)
+            dedicated_site(app, host)
+            if app.get("deployment_enabled") is not False or app.get("auto_deploy") is not False:
+                raise ValueError("Dedicated terminal must be externally managed")
+            if app.get("service_unit") or app.get("scheduled_jobs") or app.get("update_commands"):
+                raise ValueError("Dedicated terminal must not have UDA lifecycle commands")
+            if app.get("restart_command") != ["/usr/bin/false"]:
+                raise ValueError("Dedicated terminal requires a fail-closed restart placeholder")
+            if app.get("health_url") != "http://127.0.0.1:17862/health":
+                raise ValueError("Invalid dedicated terminal health URL")
+            if app.get("enabled") and app.get("proxy_enabled") and config.get("portal_auth_enabled") is not True:
+                raise ValueError("Dedicated proxy requires UDA authentication")
+    except (ValueError, TypeError, KeyError) as exc:
+        raise DeployError(str(exc)) from exc
+
+
 def load_config(path: Path) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text())
@@ -171,6 +201,7 @@ def load_config(path: Path) -> dict[str, Any]:
         if service_unit is not None and not SERVICE_UNIT_PATTERN.fullmatch(str(service_unit)):
             raise DeployError(f"{app['name']} service_unit must be a valid .service unit name")
         validate_scheduled_jobs(app)
+    validate_dedicated_proxies(value)
     return value
 
 
