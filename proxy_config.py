@@ -16,12 +16,58 @@ def assertion_headers(app: dict) -> list[str]:
     if not re.fullmatch(r'[A-Z][A-Z0-9_]*',env):raise ValueError(f"{app['name']} has an invalid proxy assertion environment variable")
     return [f'      header_up {header} {{${env}}}']
 
+def dedicated_host(app: dict, shared_host: str) -> str:
+    host = app.get('proxy_dedicated_host')
+    if not isinstance(host, str) or len(host)>253 or host != host.lower():
+        raise ValueError('Invalid dedicated proxy hostname')
+    labels = host.split('.')
+    if len(labels)<2 or any(not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label) for label in labels) or labels[-1].isdigit() or host == shared_host:
+        raise ValueError('Invalid or conflicting dedicated proxy hostname')
+    return host
+
+def dedicated_site(app: dict, host: str) -> list[str]:
+    # Initial supported profile is the restricted TerminalBridge service.
+    if app['name'] != 'terminalbridge' or (app.get('proxy_slug') or app['name']) != 'terminalbridge':
+        raise ValueError('Dedicated proxy profile currently supports TerminalBridge only')
+    if app.get('app_url') != 'http://127.0.0.1:17862/' or app.get('proxy_strip_prefix_paths'):
+        raise ValueError('Invalid dedicated terminal upstream or prefix configuration')
+    if app.get('proxy_assertion') != {'header':'X-TerminalBridge-Assertion','environment':'TERMINALBRIDGE_PROXY_ASSERTION'}:
+        raise ValueError('Dedicated terminal requires configured proxy assertion')
+    return [
+        f'{host} {{', '  route {',
+        *[f'    request_header -{h}' for h in ('X-UDA-User','X-UDA-Groups','X-UDA-App','X-TerminalBridge-Assertion','X-Forwarded-Uri')],
+        '    @root path /', '    redir @root /apps/terminalbridge/ 302',
+        '    @login path /login /logout /static/*',
+        '    reverse_proxy @login 127.0.0.1:5048',
+        '    @terminal path /apps/terminalbridge/ /apps/terminalbridge/token /apps/terminalbridge/ws',
+        '    handle @terminal {', '      route {',
+        '        forward_auth 127.0.0.1:5048 {', '          uri /auth/check',
+        '          header_up X-UDA-App terminalbridge',
+        '          header_up X-Forwarded-Uri /apps/terminalbridge/',
+        '          copy_headers X-UDA-User X-UDA-Groups', '        }',
+        '        reverse_proxy 127.0.0.1:17862 {',
+        '          header_up X-TerminalBridge-Assertion {$TERMINALBRIDGE_PROXY_ASSERTION}',
+        '          header_up -Cookie', '        }', '      }', '    }',
+        '    respond 404', '  }', '}',
+    ]
+
 def render(config: dict) -> str:
     host=urlsplit(config['public_base_url']).hostname
     if not host: raise ValueError('public_base_url must contain a hostname')
     lines=[f'{host} {{','  encode zstd gzip']
+    dedicated = []
+    hosts = {host}
     for app in config['applications']:
         if not app.get('enabled') or not app.get('proxy_enabled'): continue
+        if 'proxy_dedicated_host' in app:
+            if not config.get('portal_auth_enabled'):
+                raise ValueError('Dedicated proxy requires UDA authentication')
+            separate = dedicated_host(app, host)
+            if separate in hosts:
+                raise ValueError('Duplicate dedicated proxy hostname')
+            hosts.add(separate)
+            dedicated.extend(dedicated_site(app, separate))
+            continue
         slug=app.get('proxy_slug') or app['name']; target=app.get('app_url') or app.get('health_url')
         parts=urlsplit(target or '')
         if parts.scheme not in ('http','https') or not parts.hostname: raise ValueError(f"{app['name']} needs a valid app_url")
@@ -44,7 +90,7 @@ def render(config: dict) -> str:
           '      copy_headers X-UDA-User X-UDA-Groups','    }',f'    reverse_proxy {origin} {{',
           f'      header_up X-Forwarded-Prefix /apps/{slug}',*extra_headers,'    }','  }']
     lines += ['  handle {','    reverse_proxy 127.0.0.1:5048','  }','}']
-    return '\n'.join(lines)+'\n'
+    return '\n'.join(lines+dedicated)+'\n'
 
 def main():
     p=argparse.ArgumentParser(); p.add_argument('--config',required=True,type=Path); p.add_argument('--output',required=True,type=Path); args=p.parse_args()
