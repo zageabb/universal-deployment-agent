@@ -123,16 +123,27 @@ def validate_scheduled_jobs(app: dict[str, Any]) -> None:
 
 
 def validate_dedicated_proxies(config: dict) -> None:
-    entries = [app for app in config["applications"] if "proxy_dedicated_host" in app]
+    entries = [app for app in config["applications"] if "proxy_dedicated_host" in app or "proxy_terminal_shared_origin" in app or app.get("name") == "terminalbridge"]
     if not entries:
         return
-    from proxy_config import dedicated_host, dedicated_site
+    from proxy_config import dedicated_host, dedicated_site, shared_terminal_route
     try:
         base = urlsplit(config.get("public_base_url", ""))
         if base.scheme != "https" or not base.hostname:
             raise ValueError("Dedicated proxy requires HTTPS public_base_url")
         hosts = {base.hostname}
         for app in entries:
+            if "proxy_dedicated_host" not in app:
+                if app.get("name") != "terminalbridge" or app.get("proxy_terminal_shared_origin") is not True:
+                    raise ValueError("TerminalBridge requires explicit proxy profile")
+                candidate = dict(app, proxy_shared_origin_risk_accepted=True)
+                shared_terminal_route(candidate, config["public_base_url"].rstrip("/"))
+                if app.get("enabled") and app.get("proxy_enabled"):
+                    if app.get("proxy_shared_origin_risk_accepted") is not True or config.get("portal_auth_enabled") is not True:
+                        raise ValueError("Shared TerminalBridge publication requires risk acceptance and authentication")
+                continue
+            if "proxy_terminal_shared_origin" in app:
+                raise ValueError("Conflicting TerminalBridge profiles")
             host = dedicated_host(app, base.hostname)
             if host in hosts:
                 raise ValueError("Duplicate dedicated proxy hostname")
