@@ -102,6 +102,8 @@ def render(config: dict) -> str:
     for app in config['applications']:
         if not app.get('enabled') or not app.get('proxy_enabled'): continue
         if 'proxy_dedicated_host' in app:
+            if 'proxy_terminal_shared_origin' in app:
+                raise ValueError('Conflicting TerminalBridge profiles')
             if not config.get('portal_auth_enabled'):
                 raise ValueError('Dedicated proxy requires UDA authentication')
             separate = dedicated_host(app, host)
