@@ -1309,3 +1309,11 @@ Update this file during the same development pass that changes implementation. R
 
 ### Dedicated TerminalBridge ingress — PR #74
 Operator reported passing targeted and full regression tests requested at d78ac518e78da93eb5daa79bbba952694b8cb321 (counts and executed SHA not independently supplied). Added explicit refusal in automatic migration candidate selection and direct publication, plus five tests covering refusal and repeatable registry rendering. No installed refresh unit inspected yet; runtime refresh/reload, protected Caddy environment and rollback acceptance remain pending. No production changes or merge authorized.
+
+### TerminalBridge production WebSocket repair (PR #74, 2026-11-30)
+
+Production browser acceptance passed on the shared origin. Caddy forwarded the WebSocket upgrade to the HTTP-only UDA auth endpoint, which returned 400 before the gateway received the handshake. An isolated run of the production Caddy image confirmed the header behavior at both upstreams. The installed renderer and the shared and dedicated profiles in `proxy_config.py` now remove Connection and Upgrade on the auth subrequest only.
+
+The operator confirmed interactive terminal access after the scoped Caddy reload. Anonymous handshakes redirected to login, wrong-origin handshakes returned 403, and an unlisted path returned 404. The regenerated Caddyfile matched the accepted file byte for byte. All three suspended timers resumed and their services exited successfully. The backend retained its original process.
+
+Regression coverage in `tests/test_terminal_shared_origin.py` checks header scope in both profiles. All 47 focused tests passed independently of GitHub Actions. PR merge is pending.

@@ -27,6 +27,22 @@ class SharedTerminalTests(unittest.TestCase):
         self.assertIn("header_up -Cookie",result)
         self.assertIn("header_up -Authorization",result)
 
+    def test_websocket_upgrade_is_removed_only_from_auth_subrequest(self):
+        for profile in ("shared", "dedicated"):
+            with self.subTest(profile=profile):
+                app = dict(self.app)
+                if profile == "dedicated":
+                    del app["proxy_terminal_shared_origin"]
+                    app["proxy_dedicated_host"] = "terminal.example.test"
+                site = render(dict(self.config, applications=[app]))
+                _, auth = site.split("forward_auth 127.0.0.1:5048 {", 1)
+                auth = auth.split("}", 1)[0]
+                for header in ("Connection", "Upgrade"):
+                    directive = f"header_up -{header}"
+                    self.assertIn(directive, [line.strip() for line in auth.splitlines()])
+                    self.assertEqual(site.count(directive), 1)
+                    self.assertNotIn(f"request_header -{header}", site)
+
     def test_missing_risk_acceptance(self):
         self.app["proxy_shared_origin_risk_accepted"]=False
         with self.assertRaises(ValueError): render(self.config)
