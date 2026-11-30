@@ -220,3 +220,6 @@ Legacy applications without a Git checkout can still use dashboard health and se
 ```
 
 The recurring agent records `service_only` and performs no Git operations for that application.
+
+## Dedicated proxy origin (experimental)
+`proxy_dedicated_host` is an opt-in lowercase unique DNS hostname, separate from public_base_url. Initial supported profile is TerminalBridge only, with fixed loopback gateway http://127.0.0.1:17862/ and proxy_assertion header X-TerminalBridge-Assertion / environment TERMINALBRIDGE_PROXY_ASSERTION. Requires portal_auth_enabled. Enabled/published entries render a separate site rather than a shared path; the home card links to that site. Disabled dedicated entries are denied by auth_check. No service_unit or automated deployment for root-managed external system services. Candidate not approved for production: validate installed Caddy configuration, portal login/session cookies, header forgery, hostname/TLS, entitlement, gateway origin, live revocation and refresh durability. No production configuration changes required for unit tests.
