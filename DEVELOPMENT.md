@@ -1317,3 +1317,6 @@ Production browser acceptance passed on the shared origin. Caddy forwarded the W
 The operator confirmed interactive terminal access after the scoped Caddy reload. Anonymous handshakes redirected to login, wrong-origin handshakes returned 403, and an unlisted path returned 404. The regenerated Caddyfile matched the accepted file byte for byte. All three suspended timers resumed and their services exited successfully. The backend retained its original process.
 
 Regression coverage in `tests/test_terminal_shared_origin.py` checks header scope in both profiles. All 47 focused tests passed independently of GitHub Actions. PR merge is pending.
+
+### Closed administration HTTPS reservation — independent acceptance
+Operator confirmed 13 proxy configuration/migration tests passed and Caddy v2.10.2 accepted the generated sample with admin.tanyaanne.ddns.net returning 503. Wildcard DNS resolves the new hostname. The sample has no registered applications and is not a production deployment candidate. Before activation, verify full production registry rendering preserves all existing routes, config loading retains the reservation, runtime upgrade/rollback and refresh persistence, and certificate issuance. Do not enable Cockpit forwarding until security acceptance. No live changes made.
