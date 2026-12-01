@@ -130,7 +130,20 @@ def create_app(config_path: Path, public_host: str | None = None) -> Flask:
         user=current_user()
         allowed=None if not auth_enabled() else ({'*'} if user and user['is_admin'] else (memberships(user) if user else set()))
         direct=None if not auth_enabled() or not user or user['is_admin'] else application_memberships(user)
-        return application_cards(cfg, host, allowed, direct), configured_groups(cfg)
+        cards = application_cards(cfg, host, allowed, direct)
+        if auth_enabled() and user and user['is_admin']:
+            for entry in cfg.get('launcher_shortcuts', []):
+                if entry.get('enabled') is not True or entry.get('admin_only') is not True:
+                    continue
+                url = application_url(entry, host)
+                if not url or not url.startswith('https://'):
+                    continue
+                title = entry['display_name']
+                cards.append({'name': entry['name'], 'title': title, 'url': url,
+                              'initials': ''.join(w[0] for w in title.split()[:2]).upper(),
+                              'address': urlsplit(url).netloc, 'group': 'System Administration',
+                              'repo_visibility': None})
+        return sorted(cards, key=lambda card: card['title'].casefold()), configured_groups(cfg)
 
     @app.after_request
     def headers(response):
