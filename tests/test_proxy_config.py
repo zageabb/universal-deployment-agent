@@ -61,3 +61,50 @@ def test_strip_prefix_paths_reject_caddy_syntax():
         assert 'invalid proxy_strip_prefix_paths' in str(exc)
     else:
         raise AssertionError('unsafe proxy path was accepted')
+
+
+def test_admin_reservation_is_opt_in_and_closed():
+    cfg={'public_base_url':'https://tanyaanne.ddns.net','applications':[]}
+    baseline=render(cfg)
+    assert 'admin.tanyaanne.ddns.net' not in baseline
+    cfg['admin_https_reservation']={'hostname':'admin.tanyaanne.ddns.net','mode':'closed'}
+    assert render(cfg)==baseline+'admin.tanyaanne.ddns.net {\n  respond 503\n}\n'
+    assert '9090' not in render(cfg)
+
+def test_admin_reservation_rejects_unsafe_configuration():
+    import pytest
+    for entry in (
+        {'hostname':'admin.tanyaanne.ddns.net','mode':'open'},
+        {'hostname':'tanyaanne.ddns.net','mode':'closed'},
+        {'hostname':'other.example.com','mode':'closed'},
+        {'hostname':'admin.tanyaanne.ddns.net {','mode':'closed'},
+        {'hostname':'admin.tanyaanne.ddns.net','mode':'closed','upstream':'127.0.0.1:9090'},
+        True,
+    ):
+        with pytest.raises(ValueError):
+            render({'public_base_url':'https://tanyaanne.ddns.net','applications':[],
+                    'admin_https_reservation':entry})
+
+
+def test_cockpit_forwarding_requires_explicit_opt_in():
+    import base64
+    import pytest
+    # Structural fixture only; real X.509 validation is performed by Caddy.
+    cert = base64.b64encode(b'\x30' + b'x' * 200).decode()
+    cfg = {'public_base_url': 'https://example.test', 'applications': []}
+    entry = {'hostname': 'admin.example.test', 'mode': 'cockpit',
+             'risk_accepted': True, 'trust_der': cert}
+    cfg['admin_https_reservation'] = entry
+    result = render(cfg)
+    assert 'reverse_proxy https://127.0.0.1:9090' in result
+    assert 'tls_server_name localhost' in result
+    assert f'trust_der {cert}' in result
+    assert 'tls_insecure_skip_verify' not in result
+    assert 'not header Origin https://admin.example.test' in result
+    assert 'respond @badWebSocket 403' in result
+    for changes in ({'risk_accepted': False}, {'risk_accepted': 1},
+                    {'trust_der': 'bad } injected'}, {'trust_der': 'YWJj'},
+                    {'hostname': 'other.example.test'}, {'upstream': 'http://evil.test'}):
+        cfg['admin_https_reservation'] = entry | changes
+        with pytest.raises(ValueError):
+            render(cfg)

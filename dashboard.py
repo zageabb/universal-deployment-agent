@@ -148,6 +148,84 @@ def create_app(config_path: Path) -> Flask:
                                message=request.args.get("message"),
                                csrf_token=app.config["CSRF_TOKEN"])
 
+    @app.get("/applications")
+    def manage_applications():
+        cfg = config()
+        return render_template("applications.html", entries=cfg["applications"],
+                               shortcuts=cfg.get("launcher_shortcuts", []),
+                               csrf_token=app.config["CSRF_TOKEN"])
+
+    @app.route("/applications/settings/<name>", methods=["GET", "POST"])
+    def application_settings(name):
+        def find(cfg):
+            entry = next((a for a in cfg["applications"] if a["name"] == name), None)
+            if entry is None:
+                abort(404)
+            return entry
+        if request.method == "POST":
+            title = request.form.get("display_name", "").strip()
+            if not title or len(title) > 100 or any(ord(c) < 32 for c in title):
+                abort(400, "Invalid display name")
+            def mutate(cfg):
+                entry = find(cfg)
+                entry["display_name"] = title
+                entry["show_on_home"] = request.form.get("show_on_home") == "on"
+            mutate_config(mutate)
+            return redirect(url_for("manage_applications"))
+        entry = find(config())
+        fields = {key: entry.get(key) for key in ("name", "display_name", "kind",
+                  "app_url", "health_url", "group", "branch", "repo_path", "enabled",
+                  "show_on_home", "deployment_enabled", "auto_deploy", "proxy_enabled",
+                  "proxy_group", "service_unit")}
+        return render_template("application_settings.html", entry=fields,
+                               csrf_token=app.config["CSRF_TOKEN"])
+
+    @app.route("/applications/shortcuts/new", methods=["GET", "POST"])
+    @app.route("/applications/shortcuts/<name>", methods=["GET", "POST"])
+    def shortcut_settings(name=None):
+        from urllib.parse import urlsplit
+        import re
+        def find(cfg):
+            entry = next((a for a in cfg.get("launcher_shortcuts", []) if a["name"] == name), None)
+            if name is not None and entry is None:
+                abort(404)
+            return entry
+        if request.method == "POST":
+            ident = name if name is not None else request.form.get("name", "")
+            title = request.form.get("display_name", "").strip()
+            url = request.form.get("app_url", "").strip()
+            try:
+                parts = urlsplit(url)
+                port = parts.port
+                valid_url = (parts.scheme == "https" and parts.hostname and
+                             not parts.username and not parts.password and
+                             not parts.query and not parts.fragment and
+                             not any(c.isspace() or ord(c) < 32 or c == chr(92) for c in url))
+            except ValueError:
+                valid_url = False
+            if (not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", ident or "")
+                    or not title or len(title) > 100 or any(ord(c) < 32 for c in title)
+                    or not valid_url or len(url) > 2048):
+                abort(400, "Invalid shortcut name, title or HTTPS URL")
+            item = {"name": ident, "display_name": title, "app_url": url,
+                    "enabled": request.form.get("enabled") == "on",
+                    "admin_only": True}
+            def mutate(cfg):
+                existing = find(cfg)
+                shortcuts = cfg.setdefault("launcher_shortcuts", [])
+                if any(a["name"] == ident for a in cfg["applications"]):
+                    abort(409, "Application ID already exists")
+                if existing is None:
+                    if any(a["name"] == ident for a in shortcuts):
+                        abort(409, "Shortcut ID already exists")
+                    shortcuts.append(item)
+                else:
+                    shortcuts[shortcuts.index(existing)] = item
+            mutate_config(mutate)
+            return redirect(url_for("manage_applications"))
+        return render_template("shortcut_settings.html", entry=find(config()),
+                               csrf_token=app.config["CSRF_TOKEN"])
+
     @app.get("/groups")
     def manage_groups():
         cfg = config()

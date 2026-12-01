@@ -329,3 +329,33 @@ def test_archive_proxy_refresh_unavailable_preserves_registry_change_and_warns(t
     assert response.status_code == 302
     assert "proxy+refresh+needs+attention" in response.location
     assert json.loads(client.application.config["DEPLOY_CONFIG"].read_text())["applications"][0]["enabled"] is False
+
+
+def test_launcher_shortcut_management(tmp_path):
+    import json
+    path = tmp_path / "config.json"
+    original = {"applications": [], "dashboard_token": "secret",
+                "admin_https_reservation": {"hostname": "admin.example.test", "mode": "closed"}}
+    path.write_text(json.dumps(original))
+    client = dashboard.create_app(path).test_client()
+    header = {"Authorization": "Basic YWRtaW46c2VjcmV0"}
+    data = {"csrf_token": client.application.config["CSRF_TOKEN"],
+            "name": "cockpit", "display_name": "Cockpit",
+            "app_url": "https://admin.example.test/", "enabled": "on"}
+    route = "/applications/shortcuts/new"
+    assert client.get("/applications").status_code == 401
+    assert client.get(route, headers=header).status_code == 200
+    assert client.post(route, headers=header, data=data | {"csrf_token": ""}).status_code == 403
+    for url in ("javascript:alert(1)", "http://example.test/", "https://user:pass@example.test/", "https://example.test/?token=x"):
+        assert client.post(route, headers=header, data=data | {"app_url": url}).status_code == 400
+    assert client.post(route, headers=header, data=data).status_code == 302
+    stored = json.loads(path.read_text())
+    assert stored["applications"] == original["applications"]
+    assert stored["admin_https_reservation"] == original["admin_https_reservation"]
+    assert stored["launcher_shortcuts"] == [{"name": "cockpit", "display_name": "Cockpit",
+        "app_url": "https://admin.example.test/", "enabled": True, "admin_only": True}]
+    assert client.post(route, headers=header, data=data).status_code == 409
+    assert client.get("/applications", headers=header).status_code == 200
+    assert client.post("/applications/shortcuts/cockpit", headers=header,
+                       data=data | {"enabled": ""}).status_code == 302
+    assert json.loads(path.read_text())["launcher_shortcuts"][0]["enabled"] is False

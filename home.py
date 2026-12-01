@@ -70,6 +70,8 @@ def application_cards(config: dict, public_host: str, user_groups: set[str] | No
     for entry in config['applications']:
         if not entry.get('enabled') or entry.get('kind') == 'library' or entry.get('show_on_home') is False:
             continue
+        if ('proxy_dedicated_host' in entry or entry.get('name') == 'terminalbridge') and not entry.get('proxy_enabled'):
+            continue
         allowed = application_proxy_groups(entry)
         if user_groups is not None and '*' not in user_groups:
             directly_allowed = entry['name'] in (user_applications or set())
@@ -80,7 +82,12 @@ def application_cards(config: dict, public_host: str, user_groups: set[str] | No
                 continue
         if entry.get('proxy_enabled') and config.get('public_base_url'):
             slug = entry.get('proxy_slug') or entry['name']
-            url = config['public_base_url'].rstrip('/') + f'/apps/{slug}/'
+            if entry.get('proxy_dedicated_host'):
+                from proxy_config import dedicated_host
+                host = dedicated_host(entry, urlsplit(config['public_base_url']).hostname)
+                url = f'https://{host}/apps/{slug}/'
+            else:
+                url = config['public_base_url'].rstrip('/') + f'/apps/{slug}/'
         else:
             url = application_url(entry, public_host)
         if not url:
@@ -123,7 +130,20 @@ def create_app(config_path: Path, public_host: str | None = None) -> Flask:
         user=current_user()
         allowed=None if not auth_enabled() else ({'*'} if user and user['is_admin'] else (memberships(user) if user else set()))
         direct=None if not auth_enabled() or not user or user['is_admin'] else application_memberships(user)
-        return application_cards(cfg, host, allowed, direct), configured_groups(cfg)
+        cards = application_cards(cfg, host, allowed, direct)
+        if auth_enabled() and user and user['is_admin']:
+            for entry in cfg.get('launcher_shortcuts', []):
+                if entry.get('enabled') is not True or entry.get('admin_only') is not True:
+                    continue
+                url = application_url(entry, host)
+                if not url or not url.startswith('https://'):
+                    continue
+                title = entry['display_name']
+                cards.append({'name': entry['name'], 'title': title, 'url': url,
+                              'initials': ''.join(w[0] for w in title.split()[:2]).upper(),
+                              'address': urlsplit(url).netloc, 'group': 'System Administration',
+                              'repo_visibility': None})
+        return sorted(cards, key=lambda card: card['title'].casefold()), configured_groups(cfg)
 
     @app.after_request
     def headers(response):
@@ -247,6 +267,8 @@ def create_app(config_path: Path, public_host: str | None = None) -> Flask:
             destination=safe_return_path(request.headers.get('X-Forwarded-Uri'))
             return redirect(url_for('login',next=destination) if destination else url_for('login'))
         name=request.headers.get('X-UDA-App',''); cfg=identity_config(); entry=next((x for x in cfg['applications'] if x['name']==name),None)
+        if entry and ('proxy_dedicated_host' in entry or entry.get('name') == 'terminalbridge') and (not entry.get('enabled') or not entry.get('proxy_enabled') or not cfg.get('portal_auth_enabled')): return '',403
+        if entry and name == 'terminalbridge' and 'proxy_dedicated_host' not in entry and (entry.get('proxy_terminal_shared_origin') is not True or entry.get('proxy_shared_origin_risk_accepted') is not True): return '',403
         allowed=application_proxy_groups(entry) if entry else set(); user_groups={'*'} if user['is_admin'] else memberships(user)
         direct=set() if user['is_admin'] else application_memberships(user)
         if not entry or (name not in direct and allowed and '*' not in user_groups and user_groups.isdisjoint(allowed)): return '',403

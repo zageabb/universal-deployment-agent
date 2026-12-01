@@ -1306,3 +1306,26 @@ Update this file during the same development pass that changes implementation. R
 - Test evidence: UDA [V2-002 CI run 44187103836](https://github.com/zageabb/universal-deployment-agent/actions/runs/44187103836) passed Python 3.12 and 3.13, **80 passed each** (`tests/test_onboarding.py`, `tests/test_onboarding_v2.py`, `tests/test_dashboard.py`). Compilation checks also passed.
 - Risk/next gate: read-only unit/Caddy/Compose/volume reconciliation and actual disposable Ubuntu V2-003 multi-service deployment acceptance remain pending. No production changes. V2 never authorises migration or UDA bootstrap.
 
+
+### Dedicated TerminalBridge ingress — PR #74
+Operator reported passing targeted and full regression tests requested at d78ac518e78da93eb5daa79bbba952694b8cb321 (counts and executed SHA not independently supplied). Added explicit refusal in automatic migration candidate selection and direct publication, plus five tests covering refusal and repeatable registry rendering. No installed refresh unit inspected yet; runtime refresh/reload, protected Caddy environment and rollback acceptance remain pending. No production changes or merge authorized.
+
+### TerminalBridge production WebSocket repair (PR #74, 2026-11-30)
+
+Production browser acceptance passed on the shared origin. Caddy forwarded the WebSocket upgrade to the HTTP-only UDA auth endpoint, which returned 400 before the gateway received the handshake. An isolated run of the production Caddy image confirmed the header behavior at both upstreams. The installed renderer and the shared and dedicated profiles in `proxy_config.py` now remove Connection and Upgrade on the auth subrequest only.
+
+The operator confirmed interactive terminal access after the scoped Caddy reload. Anonymous handshakes redirected to login, wrong-origin handshakes returned 403, and an unlisted path returned 404. The regenerated Caddyfile matched the accepted file byte for byte. All three suspended timers resumed and their services exited successfully. The backend retained its original process.
+
+Regression coverage in `tests/test_terminal_shared_origin.py` checks header scope in both profiles. All 47 focused tests passed independently of GitHub Actions. PR merge is pending.
+
+### Closed administration HTTPS reservation — independent acceptance
+Operator confirmed 13 proxy configuration/migration tests passed and Caddy v2.10.2 accepted the generated sample with admin.tanyaanne.ddns.net returning 503. Wildcard DNS resolves the new hostname. The sample has no registered applications and is not a production deployment candidate. Before activation, verify full production registry rendering preserves all existing routes, config loading retains the reservation, runtime upgrade/rollback and refresh persistence, and certificate issuance. Do not enable Cockpit forwarding until security acceptance. No live changes made.
+
+### Production closed administration reservation acceptance
+Operator confirmed full registry rehearsal (five checks), candidate validation, controlled activation exit 0, unchanged TerminalBridge backend, trusted HTTPS HTTP 503 with SSL verification 0, refresh persistence and three active timers. Earlier activation attempts did not persist; exact cause unconfirmed. Successful activation explicitly used installed runtime venv Python and persistent execution logging. Cockpit forwarding remains disabled. Next gate: isolated upstream TLS trust, exact origin and host validation, cookie injection resistance, local backend access restriction, failed-login and session revocation tests. No client certificates or additional VPN required by operator.
+
+### Application management and launcher-only shortcuts
+Implemented authenticated Dashboard Applications navigation, existing application settings (display name and Home visibility editable; operational fields read-only), and create/edit HTTPS launcher shortcuts in a separate top-level launcher_shortcuts collection. Shortcuts are exposed only to authenticated portal administrators and do not participate in deployment or reverse proxy generation. Installer includes three new templates. Operator reports all requested dashboard, home and proxy regression tests passed at candidate a09b0d0b09cdf15fbdc6715b77e5c4f52dc0b152; exact count not provided. Production installation and browser acceptance pending. Custom icons, broader settings editing, strict registry schema for shortcuts and concurrent writer hardening remain follow-up items. Cockpit public forwarding remains closed; shortcut creation does not publish it.
+
+### Public Cockpit forwarding (awaiting acceptance)
+Operator explicitly accepted documented parent-domain cookie injection, session replay and account lockout risks and deferred additional cookie protection and Fail2ban. Added opt-in cockpit mode to admin_https_reservation with explicit boolean risk acceptance, fixed loopback HTTPS backend, inline DER trust, and origin enforcement. Closed mode remains available. Regression tests added; actual Caddy certificate parsing, proxy validation, public login, TOTP, terminal, logout and refresh persistence require operator acceptance before completion. No live activation performed by repository changes.

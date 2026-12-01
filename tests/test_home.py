@@ -377,3 +377,20 @@ def test_same_application_can_be_assigned_directly_to_multiple_people(tmp_path):
         response = client.get('/api/applications')
         assert [app['name'] for app in response.json['applications']] == ['allocraft']
         assert client.get('/auth/check', headers={'X-UDA-App': 'allocraft'}).status_code == 204
+
+
+def test_shortcut_is_visible_only_to_portal_admin(tmp_path):
+    client, _ = admin_client(tmp_path)
+    path = tmp_path / 'config.json'
+    cfg = json.loads(path.read_text())
+    cfg['launcher_shortcuts'] = [{'name': 'cockpit', 'display_name': 'Cockpit',
+        'app_url': 'https://admin.example.test/', 'enabled': True, 'admin_only': True}]
+    path.write_text(json.dumps(cfg))
+    assert 'cockpit' in [a['name'] for a in client.get('/api/applications').json['applications']]
+    with client.session_transaction() as session:
+        session['user'] = 'member@example.com'
+    assert 'cockpit' not in [a['name'] for a in client.get('/api/applications').json['applications']]
+    cfg['portal_auth_enabled'] = False
+    path.write_text(json.dumps(cfg))
+    anonymous = home.create_app(path).test_client()
+    assert 'cockpit' not in [a['name'] for a in anonymous.get('/api/applications').json['applications']]
