@@ -2,6 +2,8 @@
 """Generate a Caddy ingress configuration from explicitly published UDA apps."""
 from __future__ import annotations
 import argparse
+import base64
+import binascii
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -143,12 +145,48 @@ def render(config: dict) -> str:
     lines += ['  handle {','    reverse_proxy 127.0.0.1:5048','  }','}']
     admin = config.get('admin_https_reservation')
     if admin is not None:
-        if not isinstance(admin, dict) or set(admin) != {'hostname', 'mode'} or admin.get('mode') != 'closed':
-            raise ValueError('Administration reservation must remain closed')
+        if not isinstance(admin, dict):
+            raise ValueError('Invalid administration reservation')
         admin_host = dedicated_host({'proxy_dedicated_host': admin.get('hostname')}, host)
         if admin_host in hosts or admin_host != f'admin.{host}':
             raise ValueError('Invalid or conflicting administration hostname')
-        dedicated.extend([f'{admin_host} {{', '  respond 503', '}'])
+        if admin.get('mode') == 'closed' and set(admin) == {'hostname', 'mode'}:
+            dedicated.extend([f'{admin_host} {{', '  respond 503', '}'])
+        elif (admin.get('mode') == 'cockpit' and
+              set(admin) == {'hostname', 'mode', 'risk_accepted', 'trust_der'} and
+              admin.get('risk_accepted') is True):
+            cert = admin['trust_der']
+            if not isinstance(cert, str) or not re.fullmatch(r'[A-Za-z0-9+/]+={0,2}', cert) or len(cert) > 32768:
+                raise ValueError('Invalid Cockpit trust certificate')
+            try:
+                der = base64.b64decode(cert, validate=True)
+            except (ValueError, binascii.Error) as exc:
+                raise ValueError('Invalid Cockpit trust certificate') from exc
+            if len(der) < 128 or der[0] != 0x30 or base64.b64encode(der).decode() != cert:
+                raise ValueError('Invalid Cockpit trust certificate')
+            origin = f'https://{admin_host}'
+            dedicated.extend([
+                f'{admin_host} {{', '  route {',
+                '    @badOrigin {', '      header Origin *',
+                f'      not header Origin {origin}', '    }',
+                '    respond @badOrigin 403',
+                '    @badWebSocket {', '      header Upgrade websocket',
+                f'      not header Origin {origin}', '    }',
+                '    respond @badWebSocket 403',
+                '    @badMethodOrigin {', '      not method GET HEAD OPTIONS',
+                f'      not header Origin {origin}', '    }',
+                '    respond @badMethodOrigin 403',
+                '    reverse_proxy https://127.0.0.1:9090 {',
+                '      header_up X-Forwarded-Proto https',
+                '      header_up -Forwarded',
+                '      header_up -X-Forwarded-Prefix',
+                '      header_up -X-UDA-User', '      header_up -X-UDA-Groups',
+                '      transport http {', '        tls_server_name localhost',
+                '        tls_trust_pool inline {', f'          trust_der {cert}',
+                '        }', '      }', '    }', '  }', '}',
+            ])
+        else:
+            raise ValueError('Administration forwarding requires explicit Cockpit risk acceptance')
     return '\n'.join(lines+dedicated)+'\n'
 
 def main():
