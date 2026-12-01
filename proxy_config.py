@@ -141,6 +141,14 @@ def render(config: dict) -> str:
           '      copy_headers X-UDA-User X-UDA-Groups','    }',f'    reverse_proxy {origin} {{',
           f'      header_up X-Forwarded-Prefix /apps/{slug}',*extra_headers,'    }','  }']
     lines += ['  handle {','    reverse_proxy 127.0.0.1:5048','  }','}']
+    admin = config.get('admin_https_reservation')
+    if admin is not None:
+        if not isinstance(admin, dict) or set(admin) != {'hostname', 'mode'} or admin.get('mode') != 'closed':
+            raise ValueError('Administration reservation must remain closed')
+        admin_host = dedicated_host({'proxy_dedicated_host': admin.get('hostname')}, host)
+        if admin_host in hosts or admin_host != f'admin.{host}':
+            raise ValueError('Invalid or conflicting administration hostname')
+        dedicated.extend([f'{admin_host} {{', '  respond 503', '}'])
     return '\n'.join(lines+dedicated)+'\n'
 
 def main():
