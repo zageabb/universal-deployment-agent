@@ -61,3 +61,26 @@ def test_strip_prefix_paths_reject_caddy_syntax():
         assert 'invalid proxy_strip_prefix_paths' in str(exc)
     else:
         raise AssertionError('unsafe proxy path was accepted')
+
+
+def test_admin_reservation_is_opt_in_and_closed():
+    cfg={'public_base_url':'https://tanyaanne.ddns.net','applications':[]}
+    baseline=render(cfg)
+    assert 'admin.tanyaanne.ddns.net' not in baseline
+    cfg['admin_https_reservation']={'hostname':'admin.tanyaanne.ddns.net','mode':'closed'}
+    assert render(cfg)==baseline+'admin.tanyaanne.ddns.net {\n  respond 503\n}\n'
+    assert '9090' not in render(cfg)
+
+def test_admin_reservation_rejects_unsafe_configuration():
+    import pytest
+    for entry in (
+        {'hostname':'admin.tanyaanne.ddns.net','mode':'open'},
+        {'hostname':'tanyaanne.ddns.net','mode':'closed'},
+        {'hostname':'other.example.com','mode':'closed'},
+        {'hostname':'admin.tanyaanne.ddns.net {','mode':'closed'},
+        {'hostname':'admin.tanyaanne.ddns.net','mode':'closed','upstream':'127.0.0.1:9090'},
+        True,
+    ):
+        with pytest.raises(ValueError):
+            render({'public_base_url':'https://tanyaanne.ddns.net','applications':[],
+                    'admin_https_reservation':entry})
